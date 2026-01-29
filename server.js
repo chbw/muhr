@@ -1,45 +1,73 @@
-var app = require('express')();
-var server = require('http').createServer(app);
-var io = require('socket.io')(server);
+const express = require("express");
+const http = require("http");
+const { Server } = require("socket.io");
+const os = require("os");
 
-server.listen(8080);
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server);
 
-app.get('/', function (req, res) {
-  res.sendFile(__dirname + '/index.html');
+let elapsed = 0;
+let running = false;
+let lastTick = Date.now();
+
+function randomPath(len = 12) {
+  const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+  return Array.from({ length: len }, () =>
+    chars[Math.floor(Math.random() * chars.length)]
+  ).join("");
+}
+
+const PATH = "/" + randomPath();
+
+function getLocalIp() {
+  const interfaces = os.networkInterfaces();
+  for (const name of Object.keys(interfaces)) {
+    for (const iface of interfaces[name]) {
+      if (iface.family === "IPv4" && !iface.internal) {
+        return iface.address;
+      }
+    }
+  }
+  return "127.0.0.1";
+}
+
+const LOCAL_IP = getLocalIp();
+console.log(`➡ Timer-URL für Geräte im Netzwerk: http://${LOCAL_IP}:8080${PATH}`);
+
+app.get("/", (req, res) => res.redirect(PATH));
+app.get(PATH, (req, res) => res.sendFile(__dirname + "/index.html"));
+
+io.on("connection", socket => {
+  const fullUrl = `http://${LOCAL_IP}:8080${PATH}`;
+  socket.emit("update", { elapsed, url: fullUrl });
+
+  socket.on("start", () => {
+    if (!running) {
+      running = true;
+      lastTick = Date.now();
+    }
+  });
+
+  socket.on("stop", () => { running = false; });
+
+  socket.on("reset", () => {
+    running = false;
+    elapsed = 0;
+    io.emit("update", { elapsed, url: fullUrl });
+  });
 });
 
-var sw = {};
-sw.starttime = 0;
-sw.oldtime = 0;
-sw.updatetime = Date.now();
+setInterval(() => {
+  if (!running) return;
+  const now = Date.now();
+  const delta = now - lastTick;
+  lastTick = now;
+  elapsed += delta;
+  const fullUrl = `http://${LOCAL_IP}:8080${PATH}`;
+  io.emit("update", { elapsed, url: fullUrl });
+}, 200);
 
-io.sockets.on('connection', function (socket) {
-  socket.on('start', function(data) {
-    if(sw.starttime === 0)
-      sw.starttime = Date.now();
-    sw.updatetime = Date.now();
-    socket.broadcast.emit('update', sw);
-    socket.emit('update', sw);
-  });
-  socket.on('stop', function(data) {
-    if(sw.starttime > 0)
-	sw.oldtime = Date.now()-sw.starttime+sw.oldtime;
-    sw.starttime = 0;
-    sw.updatetime = Date.now();
-    socket.broadcast.emit('update', sw);
-    socket.emit('update', sw);
-  });
-  socket.on('reset', function(data) {
-    if(sw.starttime > 0)
-      sw.starttime = Date.now();
-    sw.oldtime = 0;
-    sw.updatetime = Date.now();
-    socket.broadcast.emit('update', sw);
-    socket.emit('update', sw);
-  });
-  
-  sw.updatetime = Date.now();
-  socket.emit('update', sw);
+server.listen(8080, '0.0.0.0', () => {
+  console.log("Server läuft auf Port 8080");
 });
-
-

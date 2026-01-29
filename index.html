@@ -1,88 +1,84 @@
 <!DOCTYPE html>
 <html lang="de">
-
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <link rel="stylesheet" href="http://code.jquery.com/ui/1.10.2/themes/smoothness/jquery-ui.css">
-  <title>MaturaUHR</title>
-  <script src="http://code.jquery.com/jquery-1.9.1.js"></script>
-  <script src="http://code.jquery.com/ui/1.10.2/jquery-ui.js"></script>
-  <script src="/socket.io/socket.io.js"></script>
-  <script>
-    function twodigits(number) {
-      var str = '0' + number;
-      str = str.substr(str.length - 2, 2);
-      return str;
-    }
-    function stopwatchstring(timedelta) {
-      var date = new Date(timedelta);
-      var str = twodigits(date.getMinutes()) + ':' +
-        twodigits(date.getSeconds());
-      return str;
-    }
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Aufwärts-Uhr mit QR</title>
 
-    var timerid = 0;
-    var socket = io.connect();
-    var lasttimedrawed = 0;
+<link rel="stylesheet" href="https://code.jquery.com/ui/1.13.2/themes/base/jquery-ui.css">
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://code.jquery.com/ui/1.13.2/jquery-ui.min.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 
-    socket.on('update', function (data) {
-      clearInterval(timerid);
-      var localstarttime = Date.now() - (data.oldtime + data.updatetime - data.starttime);
-      $("#dtime").text(stopwatchstring(data.oldtime + data.updatetime - data.starttime));
-      if (data.starttime > 0) {
-        timerid = setInterval(function () {
-          var timetodraw = Date.now() - localstarttime;
-          if (timetodraw != lasttimedrawed) {
-            $("#dtime").text(stopwatchstring(timetodraw));
-            lasttimedrawed = timetodraw;
-          }
-        },
-          100);
-      } else {
-        $("#dtime").text(stopwatchstring(data.oldtime));
-      }
-    });
-
-    $(function () {
-      $("#bstart").button()
-        .click(function (event) {
-          event.preventDefault();
-          socket.emit('start', 0);
-        });
-      $("#bstop").button()
-        .click(function (event) {
-          event.preventDefault();
-          socket.emit('stop', 0);
-        });
-      $("#breset").button()
-        .click(function (event) {
-          event.preventDefault();
-          socket.emit('reset', 0);
-        });
-    });
-  </script>
-  <style>
-    #dtime {
-      font-family: Menlo, Consolas, Monaco, 'Lucida Console', monospace;
-      /*font-size: 100px;*/
-      text-align: center;
-      font-size: 25vw;
-    }
-    #buttons {
-      text-align: center;
-    }
-  </style>
+<style>
+  body { background: white; color: black; font-family: monospace; text-align: center; }
+  #dtime { font-size: 20vw; margin-top: 5vh; }
+  #buttons { margin: 20px; }
+  #qrcode { margin-top: 20px; display: none; }
+  button { font-size: 2rem; margin: 10px; padding: 10px 25px; }
+  #ip-display { font-size: 1.5rem; margin-top: 10px; color: #333; display: none; }
+</style>
 </head>
 
 <body>
-  <div id="dtime">00:00
-  </div>
-  <div id="buttons">
-    <button id="bstart">Start</button>
-    <button id="bstop">Stop</button>
-    <button id="breset">Reset</button>
-  </div>
-</body>
+<div id="dtime">00:00:00</div>
 
+<div id="buttons">
+  <button id="bstart">Start</button>
+  <button id="bstop">Stop</button>
+  <button id="breset">Reset</button>
+  <button id="toggle-qr">QR-Code anzeigen</button>
+</div>
+
+<div id="ip-display"></div>
+<div id="qrcode"></div>
+
+<script>
+  const socket = io();
+  let qrCreated = false;
+  let qrData = "";
+
+  function format(ms) {
+    if (typeof ms !== "number" || isNaN(ms)) return "00:00:00";
+    const s = Math.floor(ms / 1000);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = s % 60;
+    return `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(sec).padStart(2,"0")}`;
+  }
+
+  socket.on("update", data => {
+    $("#dtime").text(format(data.elapsed));
+    qrData = data.url;
+  });
+
+  $(function() {
+    $("#bstart").button().click(e => { e.preventDefault(); socket.emit("start"); });
+    $("#bstop").button().click(e => { e.preventDefault(); socket.emit("stop"); });
+    $("#breset").button().click(e => { e.preventDefault(); socket.emit("reset"); });
+
+    $("#toggle-qr").button().click(e => {
+      e.preventDefault();
+      const qrDiv = $("#qrcode");
+      const ipDiv = $("#ip-display");
+
+      if (qrDiv.is(":visible")) {
+        qrDiv.hide();
+        ipDiv.hide();
+      } else {
+        if (!qrCreated && qrData) {
+          new QRCode(qrDiv[0], {
+            text: qrData,
+            width: 200,
+            height: 200
+          });
+          qrCreated = true;
+        }
+        qrDiv.show();
+      }
+    });
+  });
+</script>
+</body>
 </html>
